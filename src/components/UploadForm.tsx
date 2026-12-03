@@ -1,28 +1,26 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import type {
+  AccessibilityCheck,
+  AccessibilitySourceResult,
+} from 'gtfs-accessibility-validator';
+import { Fragment, useCallback, useState } from 'react';
+import { type FileRejection, useDropzone } from 'react-dropzone';
 import { ToastContainer, toast } from 'react-toastify';
-import { useDropzone, FileRejection } from 'react-dropzone';
 import 'react-toastify/dist/ReactToastify.css';
 
 import { Loading } from './Loading';
 
-interface ValidationStat {
-  name: string;
-  status: string;
-  value: string;
-  routes?: Record<string, string>[];
-}
+const guidelineLinks: Record<string, string> = {
+  tripsWithWheelchairAccessibility: '#issue-0',
+  stopsWithWheelchairBoarding: '#issue-1',
+  stopsWithTTSStopName: '#issue-2',
+  hasLevels: '#issue-3',
+  hasPathways: '#issue-4',
+  routeColorContrastIsValid: '#issue-5',
+};
 
-interface ValidationResults {
-  stats: ValidationStat[];
-  agency: string;
-  feed_version: string;
-  feed_start_date: number;
-  feed_end_date: number;
-}
-
-const Status = ({ status }: { status: string }) => {
+const Status = ({ status }: { status: AccessibilityCheck['status'] }) => {
   if (status === 'pass') {
     return <span className="text-green-500">✅︎ Pass</span>;
   }
@@ -31,13 +29,13 @@ const Status = ({ status }: { status: string }) => {
     return <span className="text-red-500">❌ Fail</span>;
   }
 
-  return null;
+  return <span>Not applicable</span>;
 };
 
 const UploadForm = () => {
   const [url, setUrl] = useState('');
   const [validationResults, setValidationResults] = useState<
-    ValidationResults | undefined
+    AccessibilitySourceResult | undefined
   >();
   const [loading, setLoading] = useState(false);
 
@@ -67,6 +65,7 @@ const UploadForm = () => {
       const formData = new FormData();
       formData.append('file', file);
 
+      setUrl('');
       setLoading(true);
 
       try {
@@ -125,27 +124,34 @@ const UploadForm = () => {
           <div>
             <h3 className="mb-0">Validation Results</h3>
             {url && <div className="text-sm">GTFS URL: {url}</div>}
-            <div className="text-sm">
-              Agency:{' '}
-              <span className="font-semibold">{validationResults.agency}</span>
-            </div>
-            {validationResults.feed_version && (
+            {validationResults.agencies.some(Boolean) && (
               <div className="text-sm">
-                Feed Version:{' '}
+                Agency:{' '}
                 <span className="font-semibold">
-                  {validationResults.feed_version}
+                  {validationResults.agencies.filter(Boolean).join(', ')}
                 </span>
               </div>
             )}
-            {validationResults.feed_start_date && (
-              <div className="text-sm">
-                Date Range:{' '}
-                <span className="font-semibold">
-                  {validationResults.feed_start_date} -{' '}
-                  {validationResults.feed_end_date}
-                </span>
-              </div>
-            )}
+            {validationResults.feedInfo.map((feed, index) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: Feed metadata has no row ID and stays in import order for the lifetime of this report.
+              <Fragment key={index}>
+                {feed.version && (
+                  <div className="text-sm">
+                    Feed Version:{' '}
+                    <span className="font-semibold">{feed.version}</span>
+                  </div>
+                )}
+                {(feed.startDate !== null || feed.endDate !== null) && (
+                  <div className="text-sm">
+                    Date Range:{' '}
+                    <span className="font-semibold">
+                      {feed.startDate ?? 'Unspecified'} -{' '}
+                      {feed.endDate ?? 'Unspecified'}
+                    </span>
+                  </div>
+                )}
+              </Fragment>
+            ))}
             <table className="mt-2">
               <thead>
                 <tr>
@@ -155,45 +161,47 @@ const UploadForm = () => {
                 </tr>
               </thead>
               <tbody>
-                {validationResults.stats.map((stat, index) => {
-                  let routeList = null;
-
-                  if (stat.routes && stat.routes.length > 0) {
-                    routeList = stat.routes.length > 0 && (
-                      <span>
-                        <br />
-                        {stat.routes
-                          .map(
-                            (route) =>
-                              route.route_short_name ?? route.route_long_name,
-                          )
-                          .join(', ')}
-                      </span>
-                    );
-                  }
-
-                  return (
-                    <tr key={index}>
-                      <td>
-                        <Status status={stat.status} />
-                      </td>
-                      <td className="leading-4">
-                        {stat.name}
-                        {routeList}
-                        <br />
-                        <a href={`#issue-${index}`} className="text-xs">
-                          Details
-                        </a>
-                      </td>
-                      <td>{stat.value}</td>
-                    </tr>
-                  );
-                })}
+                {validationResults.checks.map((check) => (
+                  <tr key={check.id}>
+                    <td>
+                      <Status status={check.status} />
+                    </td>
+                    <td className="leading-4">
+                      {check.name}
+                      {check.routes && check.routes.length > 0 && (
+                        <span>
+                          <br />
+                          {check.routes
+                            .map(
+                              (route) =>
+                                route.route_short_name ||
+                                route.route_long_name ||
+                                route.route_id,
+                            )
+                            .join(', ')}
+                        </span>
+                      )}
+                      {guidelineLinks[check.id] && (
+                        <>
+                          <br />
+                          <a
+                            href={guidelineLinks[check.id]}
+                            className="text-xs"
+                          >
+                            Details
+                          </a>
+                        </>
+                      )}
+                    </td>
+                    <td>{check.value}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
 
           <button
+            type="button"
             onClick={() => setValidationResults(undefined)}
             className="mt-3"
           >
@@ -292,6 +300,7 @@ const UploadForm = () => {
                   <div className="flex flex-col items-center justify-center pt-5 pb-6">
                     <input {...getInputProps()} />
                     <svg
+                      aria-hidden="true"
                       className="w-10 h-10 mb-3 text-gray-400"
                       fill="none"
                       stroke="currentColor"

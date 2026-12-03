@@ -1,10 +1,8 @@
-import { rm, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-
-import { NextResponse } from 'next/server';
+import { writeFile } from 'node:fs/promises';
 import { track } from '@vercel/analytics/server';
-import gtfsAccessibilityValidator from 'gtfs-accessibility-validator';
-import { temporaryDirectory } from 'tempy';
+import { validateAccessibility } from 'gtfs-accessibility-validator';
+import { NextResponse } from 'next/server';
+import { temporaryFileTask } from 'tempy';
 
 export const maxDuration = 300; // 5 minutes
 
@@ -12,7 +10,7 @@ export const POST = async (request: Request) => {
   const formData = await request.formData();
   const file = formData.get('file');
 
-  if (!file) {
+  if (!(file instanceof File)) {
     return NextResponse.json(
       {
         error: 'No files received',
@@ -22,29 +20,20 @@ export const POST = async (request: Request) => {
     );
   }
 
-  const buffer = Buffer.from(await (file as Blob).arrayBuffer());
-
-  // Replace spaces in the file name with underscores
-  const filename = (file as File).name.replaceAll(' ', '_');
-
   try {
-    // Write file to temporary directory
-    const tempDir = temporaryDirectory();
-    const gtfsPath = path.join(tempDir, filename);
-
-    await writeFile(gtfsPath, buffer);
-
-    const validationResults = await gtfsAccessibilityValidator({
-      gtfsPath,
-    });
-
-    await rm(tempDir, { recursive: true });
+    const report = await temporaryFileTask(
+      async (path) => {
+        await writeFile(path, new Uint8Array(await file.arrayBuffer()));
+        return validateAccessibility({ sources: [{ schedule: { path } }] });
+      },
+      { extension: 'zip' },
+    );
 
     await track('GTFS Uploaded');
 
     return NextResponse.json({
       success: true,
-      results: validationResults,
+      results: report.sources[0],
     });
   } catch (error) {
     console.log('Error occurred ', error);

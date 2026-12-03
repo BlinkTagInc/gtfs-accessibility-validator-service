@@ -1,6 +1,6 @@
-import { NextResponse } from 'next/server';
 import { track } from '@vercel/analytics/server';
-import gtfsAccessibilityValidator from 'gtfs-accessibility-validator';
+import { validateAccessibility } from 'gtfs-accessibility-validator';
+import { NextResponse } from 'next/server';
 
 export const maxDuration = 300; // 5 minutes
 
@@ -8,7 +8,7 @@ export const POST = async (request: Request) => {
   const body = await request.json();
   const gtfsUrl = body.url;
 
-  if (!gtfsUrl) {
+  if (typeof gtfsUrl !== 'string' || !gtfsUrl.trim()) {
     return NextResponse.json(
       {
         error: 'Missing URL',
@@ -19,8 +19,8 @@ export const POST = async (request: Request) => {
   }
 
   try {
-    const validationResults = await gtfsAccessibilityValidator({
-      gtfsUrl,
+    const report = await validateAccessibility({
+      sources: [{ schedule: { url: gtfsUrl } }],
     });
 
     await track('GTFS Uploaded', {
@@ -29,7 +29,7 @@ export const POST = async (request: Request) => {
 
     return NextResponse.json({
       success: true,
-      results: validationResults,
+      results: report.sources[0],
     });
   } catch (error) {
     console.log('Error occurred ', error);

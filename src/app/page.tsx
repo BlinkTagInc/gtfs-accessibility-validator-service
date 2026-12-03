@@ -14,7 +14,7 @@ export default function Home() {
             alt=""
             width={180}
             height={180}
-            priority
+            preload
           />
         </h1>
         <div className="card my-6 max-w-[650px]">
